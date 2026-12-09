@@ -2,7 +2,7 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as AuthSession from "expo-auth-session";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -217,94 +217,138 @@ export default function KmVerdesScreen() {
     stravaEndpoints,
   );
 
-  const fetchStravaActivities = async (token: string) => {
-    setIsLoading(true);
-    try {
-      const res = await fetch(
-        "https://www.strava.com/api/v3/athlete/activities?per_page=30",
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
-      const data = await res.json();
+  const handledCodeRef = useRef<string | null>(null);
 
-      if (Array.isArray(data)) {
-        const filtered = data.filter(
-          (act) => act.type === "Run" || act.type === "Walk" || act.type === "Ride",
+  const fetchStravaActivities = useCallback(
+    async (token: string) => {
+      setIsLoading(true);
+      try {
+        const res = await fetch(
+          "https://www.strava.com/api/v3/athlete/activities?per_page=30",
+          { headers: { Authorization: `Bearer ${token}` } },
         );
-        const totalMeters = filtered.reduce((acc, curr) => acc + curr.distance, 0);
-        const km = Number((totalMeters / 1000).toFixed(1));
+        const data = await res.json();
 
-        setTotalKm(km);
-        setActivities(filtered);
+        if (Array.isArray(data)) {
+          const filtered = data.filter(
+            (act) =>
+              act.type === "Run" || act.type === "Walk" || act.type === "Ride",
+          );
+          const totalMeters = filtered.reduce(
+            (acc, curr) => acc + curr.distance,
+            0,
+          );
+          const km = Number((totalMeters / 1000).toFixed(1));
 
-        // — Actualizar el store global —
-        addStravaPoints(km);
-        updateStravaState({ accessToken: token, activities: filtered, totalKm: km });
-      }
-    } catch (error) {
-      console.error("Error obteniendo actividades de Strava:", error);
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  };
+          setTotalKm(km);
+          setActivities(filtered);
 
-  const exchangeCodeForToken = async (code: string) => {
-    setIsLoading(true);
-    try {
-      const res = await fetch(stravaEndpoints.tokenEndpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          client_id: STRAVA_CLIENT_ID,
-          client_secret: STRAVA_CLIENT_SECRET,
-          code,
-          grant_type: "authorization_code",
-        }),
-      });
-      const data = await res.json();
-
-      if (data.access_token) {
-        await setSecureItem("strava_access_token", data.access_token);
-        if (data.refresh_token) {
-          await setSecureItem("strava_refresh_token", data.refresh_token);
+          // — Actualizar el store global —
+          addStravaPoints(km);
+          updateStravaState({
+            accessToken: token,
+            activities: filtered,
+            totalKm: km,
+          });
         }
-        setAccessToken(data.access_token);
-        fetchStravaActivities(data.access_token);
+      } catch (error) {
+        console.error("Error obteniendo actividades de Strava:", error);
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
       }
-    } catch (error) {
-      console.error("Error intercambiando token:", error);
-      setIsLoading(false);
-    }
-  };
+    },
+    [addStravaPoints, updateStravaState],
+  );
+
+  const exchangeCodeForToken = useCallback(
+    async (code: string) => {
+      try {
+        const res = await fetch(stravaEndpoints.tokenEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            client_id: STRAVA_CLIENT_ID,
+            client_secret: STRAVA_CLIENT_SECRET,
+            code,
+            grant_type: "authorization_code",
+          }),
+        });
+        const data = await res.json();
+
+        if (data.access_token) {
+          await setSecureItem("strava_access_token", data.access_token);
+          if (data.refresh_token) {
+            await setSecureItem("strava_refresh_token", data.refresh_token);
+          }
+          setAccessToken(data.access_token);
+          await fetchStravaActivities(data.access_token);
+        } else {
+          setIsLoading(false);
+        }
+      } catch (error) {
+        console.error("Error intercambiando token:", error);
+        setIsLoading(false);
+      }
+    },
+    [fetchStravaActivities],
+  );
 
   // 1. Verificar token almacenado al iniciar
   useEffect(() => {
     if (stravaStore.accessToken) {
-      setIsLoading(false);
       return;
     }
+    let cancelled = false;
     const checkStoredToken = async () => {
       try {
         const storedToken = await getSecureItem("strava_access_token");
+        if (cancelled) return;
         if (storedToken) {
           setAccessToken(storedToken);
-          fetchStravaActivities(storedToken);
+          await fetchStravaActivities(storedToken);
         } else {
           setIsLoading(false);
         }
       } catch {
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
     };
     checkStoredToken();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchStravaActivities, stravaStore.accessToken]);
 
   // 2. Escuchar respuesta del OAuth de Strava
   useEffect(() => {
     if (response?.type === "success" && response.params.code) {
-      exchangeCodeForToken(response.params.code);
+      const code = response.params.code;
+      if (handledCodeRef.current === code) return;
+      handledCodeRef.current = code;
+      exchangeCodeForToken(code);
     }
-  }, [response]);
+  }, [response, exchangeCodeForToken]);
+
+  const handleConnectStrava = async () => {
+    setIsLoading(true);
+    try {
+      const result = await promptAsync();
+      if (result.type === "success" && result.params.code) {
+        const code = result.params.code;
+        if (handledCodeRef.current !== code) {
+          handledCodeRef.current = code;
+          await exchangeCodeForToken(code);
+        }
+      } else {
+        setIsLoading(false);
+      }
+    } catch {
+      setIsLoading(false);
+    }
+  };
 
   const handleLogout = async () => {
     Alert.alert(
@@ -359,11 +403,10 @@ export default function KmVerdesScreen() {
 
   // Datos efectivos a mostrar (demo o real)
   const isConnected = !!accessToken || isDemoMode;
-  const effectiveActivities = isConnected
-    ? isDemoMode
-      ? DEMO_ACTIVITIES
-      : activities
-    : [];
+  const effectiveActivities = useMemo(
+    () => (isConnected ? (isDemoMode ? DEMO_ACTIVITIES : activities) : []),
+    [isConnected, isDemoMode, activities],
+  );
 
   const effectiveTotalKm = isConnected
     ? isDemoMode
@@ -614,7 +657,7 @@ export default function KmVerdesScreen() {
             <TouchableOpacity
               style={styles.stravaAuthButton}
               disabled={!request}
-              onPress={() => promptAsync()}
+              onPress={handleConnectStrava}
               activeOpacity={0.85}
             >
               <Ionicons name="fitness-outline" size={22} color="#FFFFFF" />

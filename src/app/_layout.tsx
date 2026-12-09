@@ -74,7 +74,7 @@ export default function RootLayout() {
   const initialize = useEcoStore((s) => s.initialize);
 
   // Asegura la carga de las fuentes vectoriales de Expo tanto en móvil como en web
-  const [fontsLoaded] = useFonts({
+  useFonts({
     ...Ionicons.font,
     ...MaterialCommunityIcons.font,
     ...FontAwesome5.font,

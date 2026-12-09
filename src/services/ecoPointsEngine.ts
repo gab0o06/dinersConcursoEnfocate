@@ -22,6 +22,7 @@ import {
   scoreTransaction,
   type ScoredTransaction,
 } from "./mccScoring";
+import { ECOCLUB, type NivelEcoClub } from "../config/ecoclub.config";
 
 export {
   calculateMonthlyCOIScore,
@@ -30,8 +31,6 @@ export {
   scoreTransaction,
   type ScoredTransaction,
 };
-
-import { ECOCLUB, type NivelEcoClub } from "../config/ecoclub.config";
 
 export type { NivelEcoClub };
 

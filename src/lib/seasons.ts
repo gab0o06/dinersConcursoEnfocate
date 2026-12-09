@@ -21,7 +21,7 @@ export interface Season {
   /** Multiplicadores de puntos por MCC: { mcc: multiplicador } */
   multiplicadoresMcc: Record<number, number>;
   /** Retos especiales activos durante la temporada */
-  retosEspeciales: Array<{ id: string; nombre: string; ptsMeta: number }>;
+  retosEspeciales: { id: string; nombre: string; ptsMeta: number }[];
   /** Configuración del banner en la app */
   banner: { titulo: string; descripcion: string; color: string };
   /** ¿Habilita ranking grupal entre usuarios? */
@@ -64,7 +64,7 @@ export function parseSeasonConfig(json: unknown): Season | null {
 
   // retosEspeciales: array de objetos con id, nombre, ptsMeta
   if (!Array.isArray(obj.retosEspeciales)) return null;
-  const retosEspeciales: Array<{ id: string; nombre: string; ptsMeta: number }> = [];
+  const retosEspeciales: { id: string; nombre: string; ptsMeta: number }[] = [];
   for (const reto of obj.retosEspeciales) {
     if (
       !reto ||

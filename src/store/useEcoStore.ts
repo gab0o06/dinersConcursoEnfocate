@@ -46,14 +46,14 @@ interface StravaState {
   accessToken: string | null;
   refreshToken: string | null;
   totalKm: number;
-  activities: Array<{
+  activities: {
     id: number;
     name: string;
     type: string;
     distance: number;
     moving_time: number;
     start_date_local: string;
-  }>;
+  }[];
 }
 
 interface EcoState {
@@ -82,12 +82,12 @@ interface EcoState {
 
   // --- ReciVeci ---
   reciVeciKgTotal: number;
-  reciVeciDeliveries: Array<{
+  reciVeciDeliveries: {
     date: Date;
     kg: number;
     materials: string[];
     pointsEarned: number;
-  }>;
+  }[];
 
   // --- UI ---
   isInitialized: boolean;
